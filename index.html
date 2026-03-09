@@ -198,10 +198,18 @@
                 <div style={{display:"flex",gap:24,justifyContent:"center",flexWrap:"wrap"}}>
                   <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
                     <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
-                      <div style={{display:"flex",gap:3,justifyContent:"center"}}><kbd style={kbdStyle}>W</kbd><kbd style={kbdStyle}>↑</kbd></div>
-                      <div style={{display:"flex",gap:3}}>{[["A","←"],["S","↓"],["D","→"]].map(([k,a])=><kbd key={k} style={kbdStyle}>{k}<span style={{fontSize:8,opacity:0.5,marginLeft:2}}>{a}</span></kbd>)}</div>
+                      <div style={{display:"flex",gap:3,justifyContent:"center"}}><kbd style={kbdStyle}>W</kbd></div>
+                      <div style={{display:"flex",gap:3}}>{["A","S","D"].map(k=><kbd key={k} style={kbdStyle}>{k}</kbd>)}</div>
                     </div>
-                    <span style={{fontSize:9,color:"rgba(140,170,210,0.4)",letterSpacing:1}}>Keyboard</span>
+                    <span style={{fontSize:9,color:"rgba(140,170,210,0.4)",letterSpacing:1}}>WASD</span>
+                  </div>
+                  <div style={{fontSize:11,color:"rgba(140,170,210,0.25)"}}>or</div>
+                  <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
+                    <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+                      <div style={{display:"flex",gap:3,justifyContent:"center"}}><kbd style={kbdStyle}>↑</kbd></div>
+                      <div style={{display:"flex",gap:3}}>{["←","↓","→"].map(k=><kbd key={k} style={kbdStyle}>{k}</kbd>)}</div>
+                    </div>
+                    <span style={{fontSize:9,color:"rgba(140,170,210,0.4)",letterSpacing:1}}>Arrow Keys</span>
                   </div>
                   <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
                     <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
@@ -583,11 +591,11 @@
                 <div key={ri} style={{display:"flex",gap:3,alignItems:"center",justifyContent:"center"}}>
                   {row.map((btn, bi) => btn
                     ? <button key={bi} className="db"
-                        style={{width:44,height:44,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(80,140,210,0.06)",border:"1px solid rgba(80,140,210,0.18)",borderRadius:8,color:"rgba(120,170,220,0.65)",fontSize:13,outline:"none",fontFamily:"monospace"}}
+                        style={{width:62,height:62,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(80,140,210,0.06)",border:"1px solid rgba(80,140,210,0.18)",borderRadius:10,color:"rgba(120,170,220,0.65)",fontSize:18,outline:"none",fontFamily:"monospace"}}
                         onPointerDown={e=>{e.preventDefault();move(btn[0],btn[1]);}}>
                         {btn[2]}
                       </button>
-                    : <div key={bi} style={{width:44,height:44}}/>
+                    : <div key={bi} style={{width:62,height:62}}/>
                   )}
                 </div>
               ))}
