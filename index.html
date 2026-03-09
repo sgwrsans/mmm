@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Mind Memory Maze</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Share+Tech+Mono&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; }
+    body {
+      background: #0b1220;
+      color: #ccd8ee;
+      font-family: 'Share Tech Mono', monospace;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(10px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fsi {
+      from { opacity: 0; transform: translateY(-4px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fp {
+      0%   { opacity: 0; transform: scale(0.55); }
+      60%  { opacity: 1; transform: scale(1.08); }
+      100% { opacity: 1; transform: scale(1); }
+    }
+    @keyframes ms {
+      0%,100% { transform: translateX(0); }
+      20% { transform: translateX(-6px); }
+      40% { transform: translateX(6px); }
+      60% { transform: translateX(-3px); }
+      80% { transform: translateX(3px); }
+    }
+    @keyframes cg {
+      0%,100% { opacity: 1; }
+      50%     { opacity: 0.7; }
+    }
+    @keyframes suf {
+      from { opacity: 0; transform: translateY(20px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes gb {
+      0%,100% { opacity: 0.4; }
+      50%     { opacity: 0.9; }
+    }
+    /* 残像ライン — フェードアウト */
+    @keyframes trailFade {
+      0%   { opacity: 1; }
+      100% { opacity: 0; }
+    }
+    .db {
+      transition: transform 0.07s ease, background 0.1s ease;
+      touch-action: none;
+      cursor: pointer;
+    }
+    .db:hover  { background: rgba(140,190,255,0.12) !important; }
+    .db:active { transform: scale(0.84) !important; background: rgba(140,190,255,0.2) !important; }
+    .btn-primary {
+      transition: transform 0.1s, background 0.12s, border-color 0.12s;
+      cursor: pointer;
+    }
+    .btn-primary:hover  { background: rgba(140,190,255,0.15) !important; border-color: rgba(140,190,255,0.55) !important; }
+    .btn-primary:active { transform: scale(0.96) !important; background: rgba(140,190,255,0.22) !important; }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <script type="text/babel">
+    const { useState, useEffect, useCallback, useRef } = React;
+
+    // ══════════════════════════════════════════════
+    // 迷路生成 (DFS)
+    // ══════════════════════════════════════════════
+    function generateMaze(cols, rows) {
+      const grid = Array.from({ length: rows }, () =>
+        Array.from({ length: cols }, () => ({ top:true, right:true, bottom:true, left:true, visited:false }))
+      );
+      function inBounds(c, r) { return c>=0 && c<cols && r>=0 && r<rows; }
+      function dfs(c, r) {
+        grid[r][c].visited = true;
+        const dirs = [
+          { dc:0,  dr:-1, wall:"top",    opp:"bottom" },
+          { dc:1,  dr:0,  wall:"right",  opp:"left"   },
+          { dc:0,  dr:1,  wall:"bottom", opp:"top"    },
+          { dc:-1, dr:0,  wall:"left",   opp:"right"  },
+        ].sort(() => Math.random() - 0.5);
+        for (const d of dirs) {
+          const nc = c+d.dc, nr = r+d.dr;
+          if (inBounds(nc,nr) && !grid[nr][nc].visited) {
+            grid[r][c][d.wall] = false;
+            grid[nr][nc][d.opp] = false;
+            dfs(nc, nr);
+          }
+        }
+      }
+      dfs(0, 0);
+      return grid;
+    }
+
+    // ══════════════════════════════════════════════
+    // ステージ設定
+    // ══════════════════════════════════════════════
+    // ステージ設定 — 全100レベル設計（各サイズをじっくり楽しめる配分）
+    //  Lv  1-  4 : 3x3  / 6.0〜5.5s  ← チュートリアル
+    //  Lv  5-  8 : 3x5  / 5.5〜5.0s  ← 縦に伸びる過渡期
+    //  Lv  9- 20 : 5x5  / 6.0〜4.5s
+    //  Lv 21- 35 : 7x7  / 5.5〜4.0s
+    //  Lv 36- 52 : 9x9  / 5.0〜3.2s
+    //  Lv 53- 68 : 11x11/ 4.2〜2.8s
+    //  Lv 69- 82 : 13x13/ 3.5〜2.2s
+    //  Lv 83- 92 : 15x15/ 2.8〜1.6s
+    //  Lv 93-100 : 15x15/ 1.6〜1.0s  ← 最終難度
+    function getStageConfig(s) {
+      const bands = [
+        [  4,  3,  3, 6.0, 5.5 ],
+        [  8,  3,  5, 5.5, 5.0 ],
+        [ 20,  5,  5, 6.0, 4.5 ],
+        [ 35,  7,  7, 5.5, 4.0 ],
+        [ 52,  9,  9, 5.0, 3.2 ],
+        [ 68, 11, 11, 4.2, 2.8 ],
+        [ 82, 13, 13, 3.5, 2.2 ],
+        [ 92, 15, 15, 2.8, 1.6 ],
+        [100, 15, 15, 1.6, 1.0 ],
+      ];
+      const clamp = s > 100 ? 100 : s;
+      let prev = 0;
+      for (const [max, cols, rows, mStart, mEnd] of bands) {
+        if (clamp <= max) {
+          const span = max - prev;
+          const t = span <= 1 ? 0 : (clamp - prev - 1) / (span - 1);
+          const mem = parseFloat((mStart - (mStart - mEnd) * t).toFixed(2));
+          return { cols, rows, mem };
+        }
+        prev = max;
+      }
+      return { cols:15, rows:15, mem:1.0 };
+    }
+
+    const BG     = "#0b1220";
+    const CARD   = "rgba(13,20,38,0.97)";
+    const BORDER = "rgba(100,160,220,0.13)";
+    const SEP    = "linear-gradient(90deg,transparent,rgba(100,160,220,0.12),transparent)";
+
+    // ══════════════════════════════════════════════
+    // タイトル画面
+    // ══════════════════════════════════════════════
+    function TitleScreen({ best, onStart }) {
+      const kbdStyle = {
+        display:"inline-flex", alignItems:"center", justifyContent:"center",
+        width:32, height:28,
+        background:"rgba(100,150,220,0.08)",
+        border:"1px solid rgba(100,150,220,0.22)",
+        borderRadius:5,
+        fontFamily:"'Share Tech Mono',monospace",
+        fontSize:11, color:"rgba(160,190,230,0.7)",
+      };
+      return (
+        <div style={{minHeight:"100dvh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:20,background:`radial-gradient(ellipse at 50% 20%,#0e1d36,${BG})`}}>
+          <div style={{width:"100%",maxWidth:440,display:"flex",flexDirection:"column",alignItems:"center",animation:"fadeIn .5s ease"}}>
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",marginBottom:32}}>
+              <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:11,letterSpacing:8,color:"rgba(120,170,255,0.4)",marginBottom:6}}>— MIND —</span>
+              <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:34,fontWeight:900,letterSpacing:4,color:"#b8d0f0",lineHeight:1}}>MEMORY</span>
+              <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:34,fontWeight:900,letterSpacing:4,color:"#b8d0f0",lineHeight:1.1}}>MAZE</span>
+              {best > 1 && (
+                <span style={{fontFamily:"'Share Tech Mono',monospace",fontSize:10,color:"#c8a840",letterSpacing:3,marginTop:10}}>BEST STAGE — {best}</span>
+              )}
+            </div>
+            <div style={{width:"100%",background:CARD,border:`1px solid ${BORDER}`,borderRadius:16,padding:"24px 28px",display:"flex",flexDirection:"column",gap:20}}>
+              <div>
+                <div style={{fontFamily:"'Orbitron',sans-serif",fontSize:9,letterSpacing:3,color:"rgba(120,170,255,0.45)",marginBottom:12}}>HOW TO PLAY</div>
+                <div style={{display:"flex",flexDirection:"column",gap:9}}>
+                  {[
+                    ["01","迷路をじっくり覚える","MEMORIZE PHASE"],
+                    ["02","迷路が消える！記憶を頼りに進む","MOVE PHASE"],
+                    ["03","🏁 ゴールに到達でステージクリア","CLEAR"],
+                    ["04","壁にぶつかるとミス / ライフ -1","MISS"],
+                  ].map(([num,text,tag]) => (
+                    <div key={num} style={{display:"flex",alignItems:"flex-start",gap:12}}>
+                      <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:9,color:"rgba(100,160,255,0.35)",minWidth:18,marginTop:1}}>{num}</span>
+                      <span style={{flex:1,fontSize:12,color:"#b0c4e0",lineHeight:1.5}}>{text}</span>
+                      <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:7,color:"rgba(100,160,255,0.3)",letterSpacing:1,marginTop:2,whiteSpace:"nowrap"}}>{tag}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div style={{height:1,background:SEP}}/>
+              <div>
+                <div style={{fontFamily:"'Orbitron',sans-serif",fontSize:9,letterSpacing:3,color:"rgba(120,170,255,0.45)",marginBottom:12}}>CONTROLS</div>
+                <div style={{display:"flex",gap:24,justifyContent:"center",flexWrap:"wrap"}}>
+                  <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
+                    <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+                      <div style={{display:"flex",gap:3,justifyContent:"center"}}><kbd style={kbdStyle}>W</kbd><kbd style={kbdStyle}>↑</kbd></div>
+                      <div style={{display:"flex",gap:3}}>{[["A","←"],["S","↓"],["D","→"]].map(([k,a])=><kbd key={k} style={kbdStyle}>{k}<span style={{fontSize:8,opacity:0.5,marginLeft:2}}>{a}</span></kbd>)}</div>
+                    </div>
+                    <span style={{fontSize:9,color:"rgba(140,170,210,0.4)",letterSpacing:1}}>Keyboard</span>
+                  </div>
+                  <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:8}}>
+                    <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+                      <div style={{display:"flex",gap:3,justifyContent:"center"}}><kbd style={kbdStyle}>▲</kbd></div>
+                      <div style={{display:"flex",gap:3}}>{["◀","▼","▶"].map(k=><kbd key={k} style={kbdStyle}>{k}</kbd>)}</div>
+                    </div>
+                    <span style={{fontSize:9,color:"rgba(140,170,210,0.4)",letterSpacing:1}}>D-Pad</span>
+                  </div>
+                </div>
+              </div>
+              <div style={{height:1,background:SEP}}/>
+              <div style={{display:"flex",justifyContent:"center",alignItems:"center",gap:8}}>
+                <span style={{fontSize:11,color:"#c05070"}}>♥ ♥ ♥</span>
+                <span style={{fontSize:11,color:"rgba(140,170,210,0.5)"}}>—</span>
+                <span style={{fontSize:11,color:"rgba(140,170,210,0.55)"}}>3ライフ制・ゼロでゲームオーバー</span>
+              </div>
+            </div>
+            <button className="btn-primary" onClick={onStart}
+              style={{marginTop:24,width:"100%",padding:"15px 0",background:"rgba(90,140,220,0.1)",border:"1.5px solid rgba(100,160,255,0.35)",borderRadius:12,color:"#a8c4f0",fontFamily:"'Orbitron',sans-serif",fontSize:13,fontWeight:900,letterSpacing:5,cursor:"pointer",outline:"none"}}>
+              ▶ START GAME
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // ══════════════════════════════════════════════
+    // ゲームオーバー画面
+    // ══════════════════════════════════════════════
+    function GameOverScreen({ stage, best, onTitle }) {
+      return (
+        <div style={{minHeight:"100dvh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:20,background:`radial-gradient(ellipse at 50% 30%,#1a0c14,${BG})`}}>
+          <div style={{width:"100%",maxWidth:380,display:"flex",flexDirection:"column",alignItems:"center",animation:"suf .4s ease"}}>
+            <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:10,letterSpacing:6,color:"rgba(220,80,100,0.5)",marginBottom:10}}>— RESULT —</span>
+            <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:32,fontWeight:900,letterSpacing:4,color:"#e05070",marginBottom:28,lineHeight:1}}>GAME OVER</span>
+            <div style={{width:"100%",background:CARD,border:"1px solid rgba(200,80,100,0.15)",borderRadius:16,padding:"24px 28px",display:"flex",flexDirection:"column",gap:16}}>
+              {[["Reached Stage",stage,"#8ab4e8"],["Best Stage",best,"#c8a840"]].map(([label,val,col])=>(
+                <div key={label} style={{display:"flex",justifyContent:"space-between",alignItems:"baseline"}}>
+                  <span style={{fontFamily:"'Share Tech Mono',monospace",fontSize:11,color:"rgba(140,170,210,0.45)",letterSpacing:1}}>{label}</span>
+                  <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:30,fontWeight:900,color:col,lineHeight:1}}>{val}</span>
+                </div>
+              ))}
+            </div>
+            <button className="btn-primary" onClick={onTitle}
+              style={{marginTop:24,width:"100%",padding:"15px 0",background:"rgba(90,140,220,0.08)",border:"1.5px solid rgba(100,160,255,0.3)",borderRadius:12,color:"#9ab8e0",fontFamily:"'Orbitron',sans-serif",fontSize:12,fontWeight:900,letterSpacing:4,cursor:"pointer",outline:"none"}}>
+              ↩ TITLE
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // ══════════════════════════════════════════════
+    // ゲームクリア画面（全100レベル制覇）
+    // ══════════════════════════════════════════════
+    function GameCompleteScreen({ onTitle }) {
+      return (
+        <div style={{minHeight:"100dvh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:20,background:`radial-gradient(ellipse at 50% 30%,#0a1e10,${BG})`}}>
+          <div style={{width:"100%",maxWidth:380,display:"flex",flexDirection:"column",alignItems:"center",animation:"suf .4s ease"}}>
+            <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:10,letterSpacing:6,color:"rgba(80,220,130,0.5)",marginBottom:10}}>— CONGRATULATIONS —</span>
+            <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:28,fontWeight:900,letterSpacing:3,color:"#4ec880",marginBottom:6,lineHeight:1.1,textAlign:"center"}}>ALL STAGES</span>
+            <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:28,fontWeight:900,letterSpacing:3,color:"#4ec880",marginBottom:28,lineHeight:1.1}}>COMPLETE!</span>
+            <div style={{width:"100%",background:CARD,border:"1px solid rgba(78,200,128,0.18)",borderRadius:16,padding:"24px 28px",display:"flex",flexDirection:"column",gap:12,alignItems:"center"}}>
+              <span style={{fontFamily:"'Share Tech Mono',monospace",fontSize:12,color:"rgba(140,210,170,0.6)",letterSpacing:1,textAlign:"center",lineHeight:1.7}}>
+                全100レベルをクリアしました。<br/>あなたの記憶力は本物です。
+              </span>
+            </div>
+            <button className="btn-primary" onClick={onTitle}
+              style={{marginTop:24,width:"100%",padding:"15px 0",background:"rgba(60,160,100,0.1)",border:"1.5px solid rgba(78,200,128,0.35)",borderRadius:12,color:"#7ddba8",fontFamily:"'Orbitron',sans-serif",fontSize:12,fontWeight:900,letterSpacing:4,cursor:"pointer",outline:"none"}}>
+              ↩ TITLE
+            </button>
+          </div>
+        </div>
+      );
+    }
+
+    // ══════════════════════════════════════════════
+    // ゲーム画面
+    // ══════════════════════════════════════════════
+    const TRAIL_MAX = 200; // 実質無制限
+    const TRAIL_MS  = 99999; // フェードなし
+
+    function GameScreen({ onGameOver, onComplete }) {
+      const [stage, setStage] = useState(1);
+      const [lives, setLives] = useState(3);
+      const [phase, setPhase] = useState("memorize");
+      const [maze,  setMaze]  = useState(null);
+      const [pos,   setPos]   = useState({ c:0, r:0 });
+      const [cd,    setCd]    = useState(0);
+      const [flash, setFlash] = useState(null);
+      const [anim,  setAnim]  = useState("");
+      // 残像: [{ c, r, id }]
+      const [trail, setTrail] = useState([]);
+
+      const phaseR = useRef(phase), mazeR = useRef(maze), stageR = useRef(stage), livesR = useRef(lives), timer = useRef(null);
+      const posR = useRef(pos);
+      const trailIdRef = useRef(0);
+      phaseR.current = phase; mazeR.current = maze; stageR.current = stage; livesR.current = lives; posR.current = pos;
+
+      const cfg  = getStageConfig(stage);
+      const GOAL = { c: cfg.cols-1, r: cfg.rows-1 };
+
+      const [winW, setWinW] = useState(window.innerWidth);
+      useEffect(() => {
+        const f = () => setWinW(window.innerWidth);
+        window.addEventListener("resize", f);
+        return () => window.removeEventListener("resize", f);
+      }, []);
+      const CELL = Math.min(
+        Math.floor((Math.min(winW - 32, 520) - 48) / cfg.cols),
+        Math.floor(340 / cfg.rows)
+      );
+
+      const init = useCallback((s) => {
+        const c = getStageConfig(s);
+        setMaze(generateMaze(c.cols, c.rows));
+        setPos({c:0,r:0}); setCd(c.mem); setFlash(null); setAnim(""); setTrail([]); setPhase("memorize");
+      }, []);
+      useEffect(() => { init(stage); }, [stage]);
+
+      useEffect(() => {
+        if (phase !== "memorize") return;
+        if (timer.current) clearInterval(timer.current);
+        timer.current = setInterval(() => {
+          setCd(p => {
+            const n = Math.max(0, parseFloat((p - 0.08).toFixed(3)));
+            if (n <= 0) { clearInterval(timer.current); setPhase("move"); }
+            return n;
+          });
+        }, 80);
+        return () => clearInterval(timer.current);
+      }, [phase]);
+
+
+      const move = useCallback((dc, dr) => {
+        if (phaseR.current !== "move") return;
+        const m = mazeR.current; if (!m) return;
+        const { c, r } = posR.current;
+        const cf   = getStageConfig(stageR.current);
+        const cell = m[r][c];
+        let blocked = (dc===1&&cell.right)||(dc===-1&&cell.left)||(dr===1&&cell.bottom)||(dr===-1&&cell.top);
+        const nc=c+dc, nr=r+dr;
+        if (nc<0||nc>=cf.cols||nr<0||nr>=cf.rows) blocked = true;
+
+        if (blocked) {
+          const nl = livesR.current - 1;
+          setLives(nl);
+          setAnim("miss"); setFlash("Miss!");
+          setTimeout(() => setAnim(""), 400);
+          setPhase("reveal");
+          const s = stageR.current;
+          if (nl <= 0) {
+            setTimeout(() => { if(timer.current)clearInterval(timer.current); onGameOver(s); }, 1100);
+          } else {
+            setTimeout(() => {
+              const c2 = getStageConfig(s);
+              setMaze(generateMaze(c2.cols, c2.rows));
+              setPos({c:0,r:0}); setCd(c2.mem); setFlash(null); setAnim(""); setTrail([]); setPhase("memorize");
+            }, 1100);
+          }
+          return;
+        }
+
+        // 移動成功 — setPos と setTrail を別々に呼ぶ
+        setPos({ c:nc, r:nr });
+
+        const id = ++trailIdRef.current;
+        setTrail(t => [...t, { fc:c, fr:r, tc:nc, to_r:nr, id }]);
+
+        if (nc===cf.cols-1 && nr===cf.rows-1) {
+          setFlash("Clear!"); setAnim("clear");
+          setPhase("reveal");
+          const s = stageR.current;
+          if (s >= 100) {
+            setTimeout(() => { if(timer.current)clearInterval(timer.current); onComplete(); }, 1100);
+          } else {
+            setTimeout(() => setStage(st => st+1), 1100);
+          }
+        }
+      }, [onGameOver, onComplete]);
+
+      useEffect(() => {
+        const km = {
+          ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0],
+          w:[0,-1],s:[0,1],a:[-1,0],d:[1,0],
+          W:[0,-1],S:[0,1],A:[-1,0],D:[1,0],
+        };
+        const h = e => { const dir=km[e.key]; if(dir){e.preventDefault();move(dir[0],dir[1]);} };
+        window.addEventListener("keydown", h);
+        return () => window.removeEventListener("keydown", h);
+      }, [move]);
+
+      // memorize と reveal の両方で壁を表示する
+      const isM   = phase === "memorize" || phase === "reveal";
+      const ratio = cd / getStageConfig(stage).mem;
+      const bar   = ratio>0.5 ? "#5a9fe0" : ratio>0.25 ? "#d4922a" : "#c04060";
+      const mazeA = anim==="miss" ? "ms 0.36s ease" : anim==="clear" ? "cg 0.7s ease" : "none";
+
+      if (!maze) return null;
+
+      const dpad = [[[0,-1,"▲"]], [[-1,0,"◀"],null,[1,0,"▶"]], [[0,1,"▼"]]];
+
+      // プレイヤーサイズ
+      const PSZ = Math.max(4, Math.round(CELL * 0.38));
+
+      return (
+        <div style={{minHeight:"100dvh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:16,background:`radial-gradient(ellipse at 50% 15%,#0d1e35,${BG})`}}>
+          <div style={{width:"100%",maxWidth:520,background:CARD,border:`1px solid ${BORDER}`,borderRadius:18,boxShadow:"0 6px 40px rgba(0,0,0,0.55),inset 0 1px 0 rgba(100,160,220,0.06)",padding:"18px 18px 14px",display:"flex",flexDirection:"column",alignItems:"center",gap:10}}>
+
+            {/* Header */}
+            <div style={{width:"100%",display:"flex",alignItems:"center",justifyContent:"space-between"}}>
+              <div style={{display:"flex",flexDirection:"column",minWidth:48}}>
+                <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:8,letterSpacing:3,color:"rgba(100,160,220,0.35)",marginBottom:1}}>STAGE</span>
+                <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:22,fontWeight:900,color:"#8ab4e0",lineHeight:1}}>{stage}</span>
+              </div>
+              <div style={{flex:1,display:"flex",justifyContent:"center"}}>
+                <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:10,fontWeight:900,color:"rgba(100,160,220,0.35)",letterSpacing:5}}>MEMORY MAZE</span>
+              </div>
+              <div style={{display:"flex",gap:7,alignItems:"center"}}>
+                {[0,1,2].map(i=>(
+                  <span key={i} style={{fontSize:16,color:i<lives?"#c05070":"rgba(180,80,100,0.15)",transition:"color .25s",display:"inline-block",transform:i<lives?"scale(1)":"scale(0.8)"}}>♥</span>
+                ))}
+              </div>
+            </div>
+
+            <div style={{width:"100%",height:1,background:SEP}}/>
+
+            {/* Phase banner */}
+            <div style={{width:"100%",height:48,display:"flex",alignItems:"center",justifyContent:"center"}}>
+              {isM && (
+                <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:5,width:"100%",animation:"fsi .3s ease"}}>
+                  <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:8,color:"rgba(100,170,240,0.55)",letterSpacing:4}}>◈ MEMORIZE PHASE ◈</span>
+                  <div style={{width:"62%",maxWidth:180,height:4,background:"rgba(100,160,220,0.1)",borderRadius:2,overflow:"hidden",border:"1px solid rgba(100,160,220,0.15)"}}>
+                    <div style={{height:"100%",borderRadius:2,transition:"width .08s linear,background .3s",width:`${ratio*100}%`,background:bar}}/>
+                  </div>
+                  <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:13,fontWeight:700,color:"#7aaad0"}}>{cd.toFixed(1)}s</span>
+                </div>
+              )}
+              {phase==="move" && !flash && (
+                <span style={{fontFamily:"'Orbitron',sans-serif",fontSize:9,color:"rgba(140,180,220,0.35)",letterSpacing:4,animation:"fsi .4s ease"}}>▶ MOVE PHASE</span>
+              )}
+              {flash && (
+                <span key={`${flash}-${stage}-${lives}`} style={{fontFamily:"'Orbitron',sans-serif",fontSize:34,fontWeight:900,letterSpacing:3,color:flash==="Clear!"?"#4ec880":"#d04060",animation:"fp .35s cubic-bezier(.34,1.56,.64,1)"}}>
+                  {flash}
+                </span>
+              )}
+            </div>
+
+            {/* ══ 迷路 ══
+                Memorize: 壁あり辺に明るいborderを表示
+                Move:     全borderをtransparentに → 壁が完全消滅
+                          CSS background-image で薄いグリッド線だけ残す
+                残像: 直前の位置にフェードアウトするdivを重ねる
+            */}
+            <div style={{
+              display:"flex", alignItems:"center", justifyContent:"center",
+              background:"rgba(5,10,20,0.65)",
+              borderRadius:8, padding:5,
+              border:`1px solid ${isM?"rgba(80,130,200,0.12)":"rgba(80,130,200,0.05)"}`,
+              transition:"border-color .5s",
+              animation: mazeA,
+            }}>
+              <div style={{
+                position:"relative",
+                width:  cfg.cols * CELL,
+                height: cfg.rows * CELL,
+                // Move phase: 薄いグリッド線（明るめに）
+                backgroundImage: !isM
+                  ? `linear-gradient(rgba(100,145,255,0.22) 1px,transparent 1px),
+                     linear-gradient(90deg,rgba(100,145,255,0.22) 1px,transparent 1px)`
+                  : "none",
+                backgroundSize: !isM ? `${CELL}px ${CELL}px` : "auto",
+              }}>
+
+                {/* セル（壁をborderで表現） */}
+                {maze.map((row, r) => row.map((cell, c) => {
+                  const isGoal  = c===GOAL.c && r===GOAL.r;
+                  const isStart = c===0 && r===0;
+                  const isPlayer = pos.c===c && pos.r===r;
+                  const wallColor = "rgba(105,165,255,0.82)";
+                  const mkB = w => isM && w
+                    ? `1.5px solid ${wallColor}`
+                    : "1.5px solid transparent";
+                  return (
+                    <div key={`${r}-${c}`} style={{
+                      position:"absolute", left:c*CELL, top:r*CELL, width:CELL, height:CELL,
+                      borderTop:    mkB(cell.top),
+                      borderRight:  mkB(cell.right),
+                      borderBottom: mkB(cell.bottom),
+                      borderLeft:   mkB(cell.left),
+                      // ゴールタイルは常に薄く光る背景を持つ
+                      background: isGoal
+                        ? "rgba(255,60,100,0.08)"
+                        : isM && isStart
+                          ? "rgba(60,120,200,0.06)"
+                          : "transparent",
+                      transition: "border-color .45s, background .45s",
+                    }}>
+                      {/* ゴールタイル光彩レイヤー（Move phaseで輝く） */}
+                      {isGoal && (
+                        <div style={{
+                          position:"absolute", inset:0,
+                          background: "radial-gradient(ellipse at center, rgba(255,60,100,0.18) 0%, transparent 72%)",
+                          animation:"gb 2.2s ease-in-out infinite",
+                          pointerEvents:"none",
+                        }}/>
+                      )}
+                      {/* ゴール「G」— 常に明るいピンク赤・フェーズ問わず表示 */}
+                      {isGoal && !isPlayer && (
+                        <div style={{
+                          position:"absolute", inset:0,
+                          display:"flex", alignItems:"center", justifyContent:"center",
+                          fontFamily:"'Orbitron',sans-serif",
+                          fontSize: Math.max(7, Math.floor(CELL * 0.42)),
+                          fontWeight:900,
+                          color: "#ff4070",
+                          animation:"gb 2.2s ease-in-out infinite",
+                          transition:"color .45s", lineHeight:1, pointerEvents:"none",
+                          zIndex:1,
+                        }}>G</div>
+                      )}
+                      {/* スタート「S」（プレイヤー不在時） */}
+                      {isStart && !isPlayer && (
+                        <div style={{
+                          position:"absolute", inset:0,
+                          display:"flex", alignItems:"center", justifyContent:"center",
+                          fontFamily:"'Orbitron',sans-serif",
+                          fontSize: Math.max(6, Math.floor(CELL * 0.3)),
+                          fontWeight:700,
+                          color: isM ? "rgba(90,140,220,0.5)" : "rgba(90,140,220,0.18)",
+                          transition:"color .45s", lineHeight:1, pointerEvents:"none",
+                        }}>S</div>
+                      )}
+                    </div>
+                  );
+                }))}
+
+                {/* ── 残像ライン（SVG） ── */}
+                {/* ── 軌跡ライン ── */}
+                {trail.length > 0 && (
+                  <svg style={{position:"absolute",inset:0,width:cfg.cols*CELL,height:cfg.rows*CELL,overflow:"visible",pointerEvents:"none",zIndex:1,mixBlendMode:"screen"}}>
+                    {trail.map((seg) => {
+                      const x1 = seg.fc*CELL + CELL/2, y1 = seg.fr*CELL + CELL/2;
+                      const x2 = seg.tc*CELL + CELL/2, y2 = seg.to_r*CELL + CELL/2;
+                      return (
+                        <line key={seg.id}
+                          x1={x1} y1={y1} x2={x2} y2={y2}
+                          stroke="#2a5878"
+                          strokeWidth={Math.max(1, PSZ * 0.22)}
+                          strokeLinecap="round"
+                        />
+                      );
+                    })}
+                  </svg>
+                )}
+
+                {/* ── プレイヤー（丸） ── */}
+                <div style={{
+                  position:"absolute",
+                  left: pos.c * CELL + Math.round((CELL - PSZ) / 2),
+                  top:  pos.r * CELL + Math.round((CELL - PSZ) / 2),
+                  width: PSZ, height: PSZ,
+                  borderRadius: "50%",
+                  background: "#6aaee8",
+                  pointerEvents:"none",
+                  zIndex: 2,
+                  transition: "left 100ms cubic-bezier(0.25,0.8,0.4,1), top 100ms cubic-bezier(0.25,0.8,0.4,1)",
+                  zIndex: 3,
+                }}/>
+
+              </div>
+            </div>
+
+            <div style={{width:"100%",height:1,background:SEP}}/>
+
+            {/* Dpad */}
+            <div style={{display:"flex",flexDirection:"column",alignItems:"center",gap:3}}>
+              {dpad.map((row, ri) => (
+                <div key={ri} style={{display:"flex",gap:3,alignItems:"center",justifyContent:"center"}}>
+                  {row.map((btn, bi) => btn
+                    ? <button key={bi} className="db"
+                        style={{width:44,height:44,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(80,140,210,0.06)",border:"1px solid rgba(80,140,210,0.18)",borderRadius:8,color:"rgba(120,170,220,0.65)",fontSize:13,outline:"none",fontFamily:"monospace"}}
+                        onPointerDown={e=>{e.preventDefault();move(btn[0],btn[1]);}}>
+                        {btn[2]}
+                      </button>
+                    : <div key={bi} style={{width:44,height:44}}/>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            <div style={{fontFamily:"'Share Tech Mono',monospace",fontSize:8,color:"rgba(100,150,210,0.2)",letterSpacing:2}}>Arrow Keys / WASD</div>
+          </div>
+        </div>
+      );
+    }
+
+    // ══════════════════════════════════════════════
+    // ルート（画面管理）
+    // ══════════════════════════════════════════════
+    function App() {
+      const [screen, setScreen]     = useState("title");
+      const [finalStage, setFinal]  = useState(1);
+      const [best, setBest]         = useState(() => {
+        try { return parseInt(localStorage.getItem("mmm_best")||"1",10); } catch { return 1; }
+      });
+
+      const handleStart    = useCallback(() => setScreen("game"), []);
+      const handleGameOver = useCallback((s) => {
+        setBest(b => { const nb=Math.max(b,s); try{localStorage.setItem("mmm_best",String(nb));}catch{} return nb; });
+        setFinal(s);
+        setScreen("gameover");
+      }, []);
+      const handleComplete = useCallback(() => {
+        setBest(() => { try{localStorage.setItem("mmm_best","100");}catch{} return 100; });
+        setScreen("complete");
+      }, []);
+      const handleTitle = useCallback(() => setScreen("title"), []);
+
+      if (screen==="title")    return <TitleScreen best={best} onStart={handleStart}/>;
+      if (screen==="gameover") return <GameOverScreen stage={finalStage} best={best} onTitle={handleTitle}/>;
+      if (screen==="complete") return <GameCompleteScreen onTitle={handleTitle}/>;
+      return <GameScreen key={Date.now()} onGameOver={handleGameOver} onComplete={handleComplete}/>;
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+  </script>
+</body>
+</html>
